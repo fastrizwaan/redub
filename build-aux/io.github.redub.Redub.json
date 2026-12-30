@@ -1,0 +1,49 @@
+{
+  "id": "io.github.redub.Redub",
+  "runtime": "org.gnome.Platform",
+  "runtime-version": "51",
+  "sdk": "org.gnome.Sdk",
+  "command": "redub",
+  "finish-args": [
+    "--share=ipc",
+    "--share=network",
+    "--socket=wayland",
+    "--socket=fallback-x11",
+    "--socket=pulseaudio",
+    "--device=dri",
+    "--filesystem=xdg-videos/Redub:create"
+  ],
+  "cleanup": ["__pycache__"],
+  "modules": [
+    {
+      "name": "uv",
+      "buildsystem": "simple",
+      "build-commands": [
+        "unzip -q uv.whl",
+        "install -Dm755 uv-*.data/scripts/uv -t /app/bin",
+        "install -Dm644 uv-*.dist-info/licenses/LICENSE-* -t /app/share/licenses/uv"
+      ],
+      "sources": [
+        {
+          "type": "file",
+          "only-arches": ["x86_64"],
+          "url": "https://files.pythonhosted.org/packages/82/2e/71128f4d8235d7d82560f0c9ab305f26880a2122e4402f464dff7aae14f1/uv-0.14.0-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+          "sha256": "db600d1278ae358b79cad74f956e1e147a9d234303dbf67c2749bb9f0446bb66",
+          "dest-filename": "uv.whl"
+        }
+      ]
+    },
+    {
+      "name": "redub",
+      "buildsystem": "meson",
+      "run-tests": true,
+      "sources": [
+        {
+          "type": "dir",
+          "path": "..",
+          "skip": [".git", "_build", ".flatpak-builder", "dist"]
+        }
+      ]
+    }
+  ]
+}

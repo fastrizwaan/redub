@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.redub.Redub</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Redub</name>
+  <summary>Dub video with the original voices</summary>
+  <description>
+    <p>Redub dubs films and series into another language and gives each character a copy of their own voice. It speaks the subtitles in your videos, or from a separate file, and keeps the music and sound effects.</p>
+    <ul>
+      <li>Opens single videos, or folders of films and episodes</li>
+      <li>Works out who says each line, and lets you correct it</li>
+      <li>Keeps voices consistent across a whole series</li>
+      <li>Fits each new line to the original timing</li>
+      <li>Runs on your own computer; nothing is uploaded</li>
+    </ul>
+    <p>An NVIDIA graphics card with 8 GB of memory is recommended. The speech engine and voice models are downloaded on first use, about 10 GB. Redub doesn't translate: it needs subtitles in the language you want to hear. The OmniVoice voice model is licensed for non-commercial use.</p>
+  </description>
+  <developer id="io.github.redub">
+    <name>The Redub contributors</name>
+  </developer>
+  <launchable type="desktop-id">io.github.redub.Redub.desktop</launchable>
+  <content_rating type="oars-1.1"/>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+    <control>touch</control>
+  </supports>
+  <requires>
+    <display_length compare="ge">360</display_length>
+  </requires>
+  <releases>
+    <release version="0.2.0" date="2026-12-30">
+      <description>
+        <p>Films, single files and folders with subfolders can be opened. The spoken language, the language to dub into and the subtitles can be chosen for each video. Redub now explains what it does and what it needs.</p>
+      </description>
+    </release>
+    <release version="0.1.0" date="2026-12-29">
+      <description><p>First version.</p></description>
+    </release>
+  </releases>
+</component>

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Redub
+Comment=Dub video into another language with the original voices
+Exec=redub
+Icon=io.github.redub.Redub
+Terminal=false
+Categories=AudioVideo;Video;GNOME;GTK;
+Keywords=dubbing;translate;voice;subtitles;
+StartupNotify=true
