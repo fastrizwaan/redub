@@ -1,5 +1,5 @@
 {
-  "id": "io.github.redub.Redub",
+  "id": "io.github.fastrizwaan.Redub",
   "runtime": "org.gnome.Platform",
   "runtime-version": "51",
   "sdk": "org.gnome.Sdk",
@@ -40,8 +40,8 @@
       "sources": [
         {
           "type": "dir",
-          "path": "..",
-          "skip": [".git", "_build", ".flatpak-builder", "dist"]
+          "path": "../..",
+          "skip": [".git", ".github", "_build", ".flatpak-builder", "dist"]
         }
       ]
     }

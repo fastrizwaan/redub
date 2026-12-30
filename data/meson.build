@@ -9,7 +9,6 @@ if desktop_file_validate.found()
 endif
 appstreamcli = find_program('appstreamcli', required: false)
 if appstreamcli.found()
-  # Drop the override once the project has a homepage.
   test('metainfo', appstreamcli,
-    args: ['validate', '--no-net', '--explain', '--override=url-homepage-missing=info', files(app_id + '.metainfo.xml')])
+    args: ['validate', '--no-net', '--explain', files(app_id + '.metainfo.xml')])
 endif

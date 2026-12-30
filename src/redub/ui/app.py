@@ -985,6 +985,7 @@ class App(Adw.Application):
     def about(self, *_):
         Adw.AboutDialog(application_name="Redub", application_icon=APP_ID, version=__version__,
                         license_type=Gtk.License.GPL_3_0, developer_name="The Redub contributors",
+                        website="https://github.com/fastrizwaan/redub", issue_url="https://github.com/fastrizwaan/redub/issues",
                         comments="Dubs video into another language with each character’s own voice. "
                                  "The OmniVoice voice model is downloaded separately and licensed for non-commercial use.").present(self.win)
 

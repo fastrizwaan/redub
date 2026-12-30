@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
-  <id>io.github.redub.Redub</id>
+  <id>io.github.fastrizwaan.Redub</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-or-later</project_license>
   <name>Redub</name>
@@ -16,10 +16,13 @@
     </ul>
     <p>An NVIDIA graphics card with 8 GB of memory is recommended. The speech engine and voice models are downloaded on first use, about 10 GB. Redub doesn't translate: it needs subtitles in the language you want to hear. The OmniVoice voice model is licensed for non-commercial use.</p>
   </description>
-  <developer id="io.github.redub">
+  <url type="homepage">https://github.com/fastrizwaan/redub</url>
+  <url type="bugtracker">https://github.com/fastrizwaan/redub/issues</url>
+  <url type="vcs-browser">https://github.com/fastrizwaan/redub</url>
+  <developer id="io.github.fastrizwaan">
     <name>The Redub contributors</name>
   </developer>
-  <launchable type="desktop-id">io.github.redub.Redub.desktop</launchable>
+  <launchable type="desktop-id">io.github.fastrizwaan.Redub.desktop</launchable>
   <content_rating type="oars-1.1"/>
   <supports>
     <control>pointing</control>

@@ -5,18 +5,20 @@ character a copy of their own voice. Everything runs on your own computer. An NV
 
 ## Install
 
-    flatpak install --user org.gnome.Platform//51 org.gnome.Sdk//51
-    flatpak-builder --user --install --force-clean _build/flatpak build-aux/io.github.redub.Redub.json
-    flatpak run io.github.redub.Redub
+Redub is built as a Flatpak. You need `flatpak` and `flatpak-builder`; the script
+installs the GNOME 51 runtime and SDK from Flathub if they are missing.
 
-To make a single file to share:
+    git clone https://github.com/fastrizwaan/redub.git
+    cd redub
+    ./build_bundle.sh --install
+    flatpak run io.github.fastrizwaan.Redub
 
-    flatpak-builder --force-clean --repo=_build/repo _build/flatpak build-aux/io.github.redub.Redub.json
-    flatpak build-bundle _build/repo dist/redub.flatpak io.github.redub.Redub
+This also writes `dist/redub.flatpak`, a single file to share. Leave out
+`--install` to only make that file.
 
 The Flatpak holds only the app. On first run it downloads the speech engine
 (PyTorch and friends), then each model when first needed: about 10 GB in all,
-kept in `~/.var/app/io.github.redub.Redub/data/redub`.
+kept in `~/.var/app/io.github.fastrizwaan.Redub/data/redub`.
 
 Without Flatpak: `meson setup _build/host --prefix ~/.local && meson install -C _build/host`.
 From the source tree: `PYTHONPATH=src python3 -m redub`.
@@ -50,16 +52,20 @@ The engine runs at low priority and uses a quarter of the processor's threads.
     src/redub/ui/       GTK 4 / libadwaita interface (system Python)
     src/redub/engine/   speech pipeline (separate process, private Python environment)
     data/               desktop entry, icon, AppStream metadata
-    build-aux/          Flatpak manifest
+    build-aux/flatpak/  Flatpak manifest
+    build_bundle.sh     builds the Flatpak
+    .github/workflows/  tests, and the Flatpak for each release
     tests/              unit tests; run with `meson test -C _build/host`
 
 To use another voice model, replace the `Voice` class in `src/redub/engine/synth.py`.
 
 ## Licence
 
-Redub is free software: GPL-3.0-or-later, see [COPYING](COPYING). The models are
+Redub is free software: GPL-3.0-or-later, see [LICENSE](LICENSE). The models are
 not part of Redub and have their own terms. In particular, OmniVoice's weights
 are CC-BY-NC (non-commercial).
 
 Only dub voices you have the right to use, and don't pass a dub off as the
 actor's own performance.
+
+[Report an issue](https://github.com/fastrizwaan/redub/issues)

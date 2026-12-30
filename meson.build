@@ -5,7 +5,7 @@ project('redub',
   meson_version: '>= 1.1.0',
 )
 
-app_id = 'io.github.redub.Redub'
+app_id = 'io.github.fastrizwaan.Redub'
 python = import('python').find_installation('python3')
 prefix = get_option('prefix')
 pkgdatadir = prefix / get_option('datadir') / meson.project_name()

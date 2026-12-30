@@ -1,0 +1,42 @@
+# Builds the Flatpak bundle and attaches it to a published GitHub release.
+# Only x86_64: the manifest has no uv build for other architectures.
+name: Release build
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  flatpak:
+    runs-on: ubuntu-24.04
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-51
+      # flatpak-builder needs to create namespaces.
+      options: --privileged
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: ./build_bundle.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: redub-x86_64
+          path: dist/redub.flatpak
+          if-no-files-found: error
+
+  upload:
+    needs: flatpak
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: redub-x86_64
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          mv redub.flatpak "Redub-${TAG#v}-x86_64.flatpak"
+          gh release upload "$TAG" Redub-*.flatpak --clobber --repo "$GITHUB_REPOSITORY"
