@@ -10,11 +10,11 @@ installs the GNOME 51 runtime and SDK from Flathub if they are missing.
 
     git clone https://github.com/fastrizwaan/redub.git
     cd redub
-    ./build_bundle.sh --install
+    ./build_bundle.sh
     flatpak run io.github.fastrizwaan.Redub
 
-This also writes `dist/redub.flatpak`, a single file to share. Leave out
-`--install` to only make that file.
+To make a single file to share instead, run `./build_bundle.sh --bundle`: it
+writes `dist/redub.flatpak`.
 
 The Flatpak holds only the app. On first run it downloads the speech engine
 (PyTorch and friends), then each model when first needed: about 10 GB in all,

@@ -19,7 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build
-        run: ./build_bundle.sh
+        run: ./build_bundle.sh --bundle
       - uses: actions/upload-artifact@v4
         with:
           name: redub-x86_64
