@@ -2,12 +2,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Mix the new voices over the original background and mux the result."""
 import subprocess
+import textwrap
 
 import numpy as np
 import soundfile as sf
 
 from .. import langs
-from ..store import read_json
+from ..store import is_audio, read_json
 from . import media
 from .analyze import SR
 
@@ -48,6 +49,23 @@ def place(lines):
     return out
 
 
+def captions(placed, a0=0.0, a1=float("inf")):
+    """What is said, when it is said in the dub, as SRT. Long lines follow in pieces."""
+    def stamp(t):
+        ms = round(t * 1000)
+        return f"{ms // 3600000:02d}:{ms // 60000 % 60:02d}:{ms // 1000 % 60:02d},{ms % 1000:03d}"
+    out = []
+    for at, l in placed:
+        pieces = textwrap.wrap(l["text"], 84, break_long_words=False)
+        t, total = at, max(1, sum(map(len, pieces)))
+        for p in pieces:
+            end = t + l["gen"]["dur"] * len(p) / total
+            if end > a0 and t < a1:
+                out.append((max(t, a0) - a0, min(end, a1) - a0, p))
+            t = end
+    return "\n".join(f"{n}\n{stamp(a)} --> {stamp(b)}\n{p}\n" for n, (a, b, p) in enumerate(out, 1))
+
+
 def render(ep, emit, span=None):
     lines, lang = ep.lines(), ep.project.data["target"]
     info = read_json(ep.dir / "meta.json")
@@ -84,20 +102,32 @@ def render(ep, emit, span=None):
     seek = ["-ss", f"{span[0]:.3f}", "-t", f"{(a1 - a0) / SR:.3f}"] if span else []
     track = info.get("track", ep.track(info)["index"])
     orig = next(k for k, a in enumerate(info["audio"]) if a["index"] == track)
-    mp4 = out.suffix.lower() in (".mp4", ".m4v", ".mov")
+    mp4 = out.suffix.lower() in (".mp4", ".m4v", ".mov", ".m4a")
+    sound = is_audio(ep.video)
+    subs = ep.dir / "captions.srt"             # ffmpeg runs in this folder: a filter can't take just any path
+    if not sound:
+        subs.write_text(captions([(at / SR, l) for at, l, _ in placed], a0 / SR, a1 / SR), encoding="utf-8")
+    cover = sound and not span and media.has_cover(ep.video)
     cmd = [media.FF, "-nostdin", "-v", "error", "-y", *seek, "-i", str(ep.video),
            "-f", "f32le", "-ar", str(SR), "-ac", "2", "-i", "pipe:0",
-           "-map", "0:v:0", "-map", "1:a", "-map", f"0:a:{orig}"]
-    if not span:
-        cmd += ["-map", "0:s?", "-c:s", "copy", "-disposition:s", "0"]
-    cmd += ["-c:v", "copy"] if not span else ["-c:v", "libx264", "-preset", "veryfast", "-crf", "21"]
+           *(["-i", subs.name] if not sound and not span else []),
+           *(["-map", "1:a"] if sound else ["-map", "0:v:0", "-map", "1:a", "-map", f"0:a:{orig}"])]
+    if sound:                                  # music players expect one track, and maybe a cover
+        cmd += ["-map", "0:v:0", "-disposition:v:0", "attached_pic"] if cover else []
+    elif not span:
+        cmd += ["-map", "2:s", "-map", "0:s?", "-c:s", "copy", "-c:s:0", "mov_text" if mp4 else "srt", "-disposition:s", "0",
+                "-metadata:s:s:0", f"language={lang}", "-metadata:s:s:0", f"title={langs.name(lang)} (AI dub)",
+                "-metadata:s:s:0", f"handler_name={langs.name(lang)} (AI dub)"]
+    else:                                      # part of the picture: every player shows them
+        cmd += ["-vf", f"subtitles={subs.name}"]
+    cmd += ["-c:v", "copy"] if sound or not span else ["-c:v", "libx264", "-preset", "veryfast", "-crf", "21"]
     cmd += ["-filter:a:0", "alimiter=limit=0.95:level=0,aresample=48000", "-c:a:0", "aac", "-b:a:0", "224k",
-            *(["-c:a:1", "copy"] if not span else ["-c:a:1", "aac"]),
+            *([] if sound else ["-c:a:1", "copy"] if not span else ["-c:a:1", "aac"]),
             "-metadata:s:a:0", f"language={lang}", "-metadata:s:a:0", f"title={langs.name(lang)} (AI dub)",
             "-metadata:s:a:0", f"handler_name={langs.name(lang)} (AI dub)",
-            "-disposition:a:0", "default", "-disposition:a:1", "0",
+            "-disposition:a:0", "default", *([] if sound else ["-disposition:a:1", "0"]),
             *(["-movflags", "+faststart"] if mp4 else []), str(tmp)]
-    p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+    p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE, cwd=ep.dir)
     ready = {}
 
     def clip(k):

@@ -10,15 +10,15 @@ from gi.repository import Adw, Gtk
 from ..store import DATA, OUT_DIR
 
 STEPS = (
-    ("folder-videos-symbolic", "Open Your Videos",
-     "A film, a few files, or a whole folder of films or episodes."),
+    ("folder-videos-symbolic", "Open Your Files",
+     "A film, a podcast or other recording, or a whole folder of films or episodes."),
     ("system-users-symbolic", "Find the Voices",
-     "Redub listens to the video and works out who says each line. You can name people and fix mistakes."),
+     "Redub listens and works out who says each line. You can name people and fix mistakes."),
     ("audio-input-microphone-symbolic", "Dub",
      "Each line of the subtitles is spoken in a copy of that character’s own voice, in time with the picture. "
      "Music and sound effects stay."),
-    ("folder-symbolic", "Watch",
-     f"You get a new video with both the dub and the original audio. It’s saved in a “{OUT_DIR}” folder beside yours, "
+    ("folder-symbolic", "Watch or Listen",
+     f"You get a new video with both the dub and the original audio. An audio file becomes a new M4A file. It’s saved in a “{OUT_DIR}” folder beside yours, "
      "or in Videos/Redub if you opened single files. Your own files are never changed."),
 )
 
@@ -46,7 +46,7 @@ def groups():
         how.add(row(*s))
     need = Adw.PreferencesGroup(title="What You Need")
     need.add(row("media-view-subtitles-symbolic", "Subtitles in the Language You Want to Hear",
-                 "Redub speaks the subtitles; it doesn’t translate. They can be inside the video or in a separate "
+                 "Redub speaks the subtitles; it doesn’t translate. They can be inside the file or in a separate "
                  "SRT, ASS or VTT file. Picture subtitles, as on DVD and Blu-ray, don’t work."))
     card = graphics_card()
     need.add(row("object-select-symbolic" if card else "dialog-warning-symbolic", "NVIDIA Graphics Card, 8 GB Recommended",

@@ -12,8 +12,8 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk, Pango  # noqa: E402
 
 from .. import APP_ID, __version__, langs  # noqa: E402
-from ..store import (DATA, ENGINE, VIDEO_EXT, Project, find_videos, group_of, host_path,  # noqa: E402
-                     lock, lone_file, project_for, read_json, shares_cast, write_json)
+from ..store import (AUDIO_EXT, DATA, ENGINE, VIDEO_EXT, Project, find_videos, group_of, host_path,  # noqa: E402
+                     is_audio, lock, lone_file, project_for, read_json, shares_cast, write_json)
 from . import guide  # noqa: E402
 from .engine import Run, engine  # noqa: E402
 from .player import Player  # noqa: E402
@@ -54,6 +54,7 @@ class Window(Adw.ApplicationWindow):
         self.info, self.sizes, self.rows, self.episodes = {}, {}, {}, {}
         self.scanning = self.elsewhere = False
         self.binding = self.settled = False
+        self.preview_from = 5                   # minutes
         self.save_id = 0
         self.player = Player()
         self.toasts = Adw.ToastOverlay()
@@ -136,10 +137,10 @@ class Window(Adw.ApplicationWindow):
         view.add_top_bar(Adw.HeaderBar())
         page = Adw.StatusPage(icon_name="audio-input-microphone-symbolic", title="Dub Films and Series",
                               css_classes=["compact"],
-                              description="Hear a video in another language, with each character’s own voice.")
+                              description="Hear a video or recording in another language, with each character’s own voice.")
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=24)
         both = Adw.WrapBox(child_spacing=12, line_spacing=12, align=.5, halign=Gtk.Align.CENTER)
-        both.append(Gtk.Button(label="Open Videos…", css_classes=["pill", "suggested-action"], action_name="win.open-files"))
+        both.append(Gtk.Button(label="Open Files…", css_classes=["pill", "suggested-action"], action_name="win.open-files"))
         both.append(Gtk.Button(label="Open Folder…", css_classes=["pill"], action_name="win.open-folder"))
         box.append(both), box.append(guide.groups())
         page.set_child(box)
@@ -152,11 +153,11 @@ class Window(Adw.ApplicationWindow):
         side = Adw.ToolbarView()
         hb = Adw.HeaderBar()
         opens = Gio.Menu()
-        opens.append("Open Videos…", "win.open-files")
+        opens.append("Open Files…", "win.open-files")
         opens.append("Open Folder…", "win.open-folder")
         hb.pack_start(Gtk.MenuButton(icon_name="folder-open-symbolic", menu_model=opens, tooltip_text="Open"))
         menu = Gio.Menu()
-        menu.append("Dub All Videos", "win.dub-all")
+        menu.append("Dub All Files", "win.dub-all")
         menu.append("Detect Voices Again", "win.reanalyze")
         menu.append("Show Dubbed Files", "win.show-output")
         more = Gio.Menu()
@@ -181,9 +182,15 @@ class Window(Adw.ApplicationWindow):
         hb.set_title_widget(self.switcher)
         self.dub_btn = Gtk.Button(label="Dub Video", css_classes=["suggested-action"])
         self.dub_btn.connect("clicked", lambda _b: self.start_job("dub", [self.current.video]))
-        self.prev_btn = Gtk.Button(label="Preview", tooltip_text="Dub only the first 3 minutes")
-        self.prev_btn.connect("clicked", lambda _b: self.start_job("dub", [self.current.video], preview=True))
-        self.play_btn = button("media-playback-start-symbolic", "Watch the Dubbed Video",
+        self.from_row = Adw.SpinRow(title="Start at Minute", subtitle="Films often open without dialogue",
+                                    adjustment=Gtk.Adjustment(step_increment=5, page_increment=10))
+        self.from_row.connect("notify::value", self.on_preview_from)
+        where = Gtk.ListBox(css_classes=["boxed-list"], selection_mode=Gtk.SelectionMode.NONE, width_request=300)
+        where.append(self.from_row)
+        self.prev_btn = Adw.SplitButton(label="Preview", popover=Gtk.Popover(child=where),
+                                        dropdown_tooltip="Choose Where the Preview Starts")
+        self.prev_btn.connect("clicked", self.preview)
+        self.play_btn = button("media-playback-start-symbolic", "Play the Dubbed File",
                                lambda _b: self.launch(self.current.output()))
         hb.pack_end(self.dub_btn), hb.pack_end(self.prev_btn), hb.pack_end(self.play_btn)
         view.add_top_bar(hb)
@@ -241,7 +248,7 @@ class Window(Adw.ApplicationWindow):
         self.file_row = Adw.ButtonRow(title="Use a Subtitle File…", start_icon_name="document-open-symbolic")
         self.file_row.connect("activated", lambda _r: self.choose_subtitle())
         g.add(self.file_row)
-        h = Adw.PreferencesGroup(title="Video")
+        h = Adw.PreferencesGroup(title="File")
         self.shared_row = Adw.SwitchRow(title="Same Characters Throughout the Folder",
                                         subtitle="On for a series, so everyone keeps their voice. Off for unrelated films.")
         self.shared_row.connect("notify::active", self.on_shared)
@@ -281,6 +288,7 @@ class Window(Adw.ApplicationWindow):
         fill(self.sub_row, [s.get("title") or (Path(s["path"]).name if "path" in s else
                             f"{langs.name(s['lang']) if s['lang'] != 'und' else 'Unlabelled'} (track {s['index']})")
                             for s in self.subs] or ["None Found"], 0)
+        self.sub_row.set_subtitle(timing_note(ep) if ep.lines_path.exists() else "The words that will be spoken")
         group = group_of(ep.video)
         self.shared_row.set_visible(not lone_file(ep.video) and sum(group_of(v) == group for v in self.videos) > 1)
         self.shared_row.set_active(shares_cast(ep.video))
@@ -293,7 +301,7 @@ class Window(Adw.ApplicationWindow):
             self.intro.set_title(""), self.intro.set_description(None)
         else:
             self.intro.set_title("Ready to Find the Voices")
-            self.intro.set_description("Check these choices first. Redub then listens to the video and works out who says each line. "
+            self.intro.set_description("Check these choices first. Redub then listens to the file and works out who says each line. "
                                        "You can correct it before anything is dubbed.")
         self.intro.set_visible(bool(self.intro.get_title()))
         self.find_btn.set_visible(not ep.lines_path.exists() and bool(self.subs))
@@ -306,7 +314,7 @@ class Window(Adw.ApplicationWindow):
             apply()
             return self.show_episode()
         dlg = Adw.AlertDialog(heading="Find the Voices Again?",
-                              body="This choice changes who says what, so your corrections to this video’s lines will be lost. "
+                              body="This choice changes who says what, so your corrections to this file’s lines will be lost. "
                                    "Character names are kept.")
         dlg.add_response("cancel", "Cancel")
         dlg.add_response("go", "Change")
@@ -456,8 +464,8 @@ class Window(Adw.ApplicationWindow):
             except GLib.Error:
                 return
             self.open(files=files)
-        kinds = Gtk.FileFilter(name="Videos", suffixes=sorted(e[1:] for e in VIDEO_EXT))
-        Gtk.FileDialog(title="Open Videos", default_filter=kinds).open_multiple(self, None, done)
+        kinds = Gtk.FileFilter(name="Videos and Audio", suffixes=sorted(e[1:] for e in VIDEO_EXT | AUDIO_EXT))
+        Gtk.FileDialog(title="Open Videos or Audio", default_filter=kinds).open_multiple(self, None, done)
 
     def open(self, folder=None, files=()):
         self.flush()
@@ -466,7 +474,7 @@ class Window(Adw.ApplicationWindow):
         self.project = self.current = self.loaded = None
         self.videos, self.info, self.sizes, self.rows, self.episodes = [], {}, {}, {}, {}
         write_json(DATA / "settings.json", {"folder": str(folder)} if folder else {"files": list(map(str, files))})
-        self.side_page.set_title(folder.name if folder else "Videos" if len(files) > 1 else files[0].stem)
+        self.side_page.set_title(folder.name if folder else "Files" if len(files) > 1 else files[0].stem)
         self.ep_list.remove_all()
         self.root.set_visible_child_name("main")
         self.show_episode()
@@ -597,6 +605,7 @@ class Window(Adw.ApplicationWindow):
         self.content_page.set_title(ep.video.stem if ep else "Video")
         self.ep_title.set_title(ep.video.stem if ep else "")
         usable = bool(ep and i and i["ok"])
+        self.dub_btn.set_label("Dub Audio" if ep and is_audio(ep.video) else "Dub Video")
         self.state.set_visible_child_name("ready" if usable else "empty")
         for w in (self.prev_btn, self.dub_btn, *self.found):
             w.set_visible(ready)
@@ -615,15 +624,17 @@ class Window(Adw.ApplicationWindow):
                 self.stack.set_visible_child_name("options")
             self.settled = ready
             self.load_options()
+            self.load_preview()
             return
         if not ep and self.videos:
-            t = ("folder-videos-symbolic", "Choose a Video", "")
+            t = ("folder-videos-symbolic", "Choose a File", "")
         elif not ep:
-            t = ("folder-videos-symbolic", "No Videos Yet", "Films and episodes in this folder and its subfolders appear here.")
+            t = ("folder-videos-symbolic", "Nothing Here Yet",
+                 "Films and episodes in this folder and its subfolders appear here, and audio files with subtitles beside them.")
         elif not i:
             t = ("content-loading-symbolic", "Checking the File", "")
         elif i["reason"] == "incomplete":
-            t = ("dialog-warning-symbolic", "This Video Isn’t Complete",
+            t = ("dialog-warning-symbolic", "This File Isn’t Complete",
                  "Parts of the file are still empty. Redub checks again when the file changes.")
         else:
             t = ("dialog-warning-symbolic", "This File Can’t Be Read", "It has no usable audio.")
@@ -656,7 +667,7 @@ class Window(Adw.ApplicationWindow):
         for c in chars:
             n = count.get(c["id"], 0)
             row = Adw.ExpanderRow(title=GLib.markup_escape_text(c["name"]),
-                                  subtitle=f"{n} lines, {clock(secs.get(c['id'], 0))} speaking" if n else "Not in this video")
+                                  subtitle=f"{n} lines, {clock(secs.get(c['id'], 0))} speaking" if n else "Not in this file")
             av = Adw.Avatar(size=36, text=c["name"], show_initials=True)
             row.add_prefix(av)
             row.add_suffix(button("media-playback-start-symbolic", "Play Original Voice",
@@ -833,8 +844,29 @@ class Window(Adw.ApplicationWindow):
         if d:
             self.play_dub(d)
 
+    # ---------- preview ----------
+    def load_preview(self):
+        """Keep the chosen start, as far as this file is long enough."""
+        last = max(0, int((self.info[self.current.video]["duration"] - PREVIEW) // 60))
+        was, self.binding = self.binding, True
+        self.from_row.get_adjustment().set_upper(last)
+        self.from_row.set_value(min(self.preview_from, last))
+        self.prev_btn.set_tooltip_text(f"Dub only 3 minutes, from {clock(self.from_row.get_value() * 60)}")
+        self.binding = was
+
+    def on_preview_from(self, row, _p):
+        if not self.binding and self.current:
+            self.preview_from = int(row.get_value())
+            self.load_preview()
+
+    def preview(self, _b):
+        self.prev_btn.get_popover().popdown()
+        self.from_row.update()                  # a number still being typed
+        start = int(self.from_row.get_value()) * 60
+        self.start_job("dub", [self.current.video], span=(start, start + PREVIEW))
+
     # ---------- jobs ----------
-    def start_job(self, command, videos, preview=False, extra=(), then=None):
+    def start_job(self, command, videos, span=None, extra=(), then=None):
         if self.run:
             return self.toast("Another job is still running")
         self.look_elsewhere()
@@ -844,7 +876,7 @@ class Window(Adw.ApplicationWindow):
         self.player.stop()
         self.project.save()
         self.errors, self.output, self.step = [], None, (0, len(videos))
-        args = [command, *map(str, videos), *extra] + (["--range", "0", str(PREVIEW)] if preview else [])
+        args = [command, *map(str, videos), *extra] + (["--range", *map(str, span)] if span else [])
 
         def event(e):
             if e["event"] == "started":
@@ -852,8 +884,9 @@ class Window(Adw.ApplicationWindow):
                 self.job_label.set_label("Getting ready…")
                 self.job_bar.set_fraction(0)
             elif e["event"] == "progress":
-                of = f"Video {self.step[0]} of {self.step[1]}: " if self.step[1] > 1 else ""
-                self.job_label.set_label(of + STAGES[e["stage"]])
+                of = f"File {self.step[0]} of {self.step[1]}: " if self.step[1] > 1 else ""
+                size = f": {GLib.format_size(e['got'])} of {GLib.format_size(e['total'])}" if e.get("total") else ""
+                self.job_label.set_label(of + STAGES[e["stage"]] + size)
                 self.job_bar.set_fraction(e["value"])
             elif e["event"] == "error":
                 self.errors.append(e["text"])
@@ -881,12 +914,12 @@ class Window(Adw.ApplicationWindow):
                 dlg.present(self)
             else:
                 if self.output and len(videos) == 1:
-                    t = Adw.Toast(title="Preview ready" if preview else "Video dubbed", button_label="Watch", timeout=0)
+                    t = Adw.Toast(title="Preview ready" if span else "Dubbing finished", button_label="Play", timeout=0)
                     out = self.output
                     t.connect("button-clicked", lambda _t: self.launch(out))
                     self.toasts.add_toast(t)
                 elif self.output:
-                    self.toast("All videos dubbed")
+                    self.toast("All files dubbed")
                 if not self.is_active() and command != "synth":
                     n = Gio.Notification.new("Voices found" if command == "analyze" else "Dubbing finished")
                     self.get_application().send_notification("job", n)
@@ -909,12 +942,12 @@ class Window(Adw.ApplicationWindow):
         vids = [v for v in ok if self.episode(v).subtitles(self.info[v])]
         todo = [v for v in vids if not self.episode(v).output().exists()]
         if not vids:
-            return self.toast("None of these videos has subtitles to speak yet")
-        what = f"{len(todo)} of {len(ok)} videos will be dubbed, one after another." if todo else \
-            "Every video is dubbed already. Dubbing again only speaks the lines you changed."
+            return self.toast("None of these files has subtitles to speak yet")
+        what = f"{len(todo)} of {len(ok)} files will be dubbed, one after another." if todo else \
+            "Every file is dubbed already. Dubbing again only speaks the lines you changed."
         if len(ok) > len(vids):
             what += f" {len(ok) - len(vids)} without subtitles in the chosen language will be left out."
-        dlg = Adw.AlertDialog(heading="Dub All Videos?", body=what + " This can take hours; you can cancel and continue later.")
+        dlg = Adw.AlertDialog(heading="Dub All Files?", body=what + " This can take hours; you can cancel and continue later.")
         dlg.add_response("cancel", "Cancel")
         dlg.add_response("go", "Dub")
         dlg.set_response_appearance("go", Adw.ResponseAppearance.SUGGESTED)
@@ -925,7 +958,7 @@ class Window(Adw.ApplicationWindow):
         if not self.current or self.run or self.elsewhere or not self.current.lines_path.exists():
             return
         dlg = Adw.AlertDialog(heading="Detect Voices Again?",
-                              body="Your corrections to this video’s lines will be lost. Character names are kept.")
+                              body="Your corrections to this file’s lines will be lost. Character names are kept.")
         dlg.add_response("cancel", "Cancel")
         dlg.add_response("go", "Detect Again")
         dlg.set_response_appearance("go", Adw.ResponseAppearance.DESTRUCTIVE)
@@ -953,6 +986,15 @@ class Window(Adw.ApplicationWindow):
         if self.run:
             self.run.cancel()
         return False
+
+
+def timing_note(ep):
+    t = ep.timing()
+    if not t:
+        return "Not yet matched to the speech. Choose Detect Voices Again in the main menu"
+    if t["moved"] is None:
+        return "Couldn’t be matched to the speech with certainty, so their timing was kept. Are they for this version?"
+    return f"Matched to the speech, moved by up to {t['moved']:.1f} s" if t["moved"] else "In time with the speech"
 
 
 def glob_escape(s):
@@ -986,7 +1028,7 @@ class App(Adw.Application):
         Adw.AboutDialog(application_name="Redub", application_icon=APP_ID, version=__version__,
                         license_type=Gtk.License.GPL_3_0, developer_name="The Redub contributors",
                         website="https://github.com/fastrizwaan/redub", issue_url="https://github.com/fastrizwaan/redub/issues",
-                        comments="Dubs video into another language with each character’s own voice. "
+                        comments="Dubs video and audio into another language with each character’s own voice. "
                                  "The OmniVoice voice model is downloaded separately and licensed for non-commercial use.").present(self.win)
 
 

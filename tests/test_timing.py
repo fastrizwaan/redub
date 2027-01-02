@@ -4,14 +4,38 @@ import unittest
 
 try:
     import numpy as np
-    from redub.engine.analyze import build_utterances, merge_sentences, partition
-    from redub.engine.render import place
+    from redub.engine.analyze import build_utterances, join_groups, merge_sentences, partition
+    from redub.engine.render import captions, place
     from redub.engine.synth import fit, pace, similarity, slot, spoken
 except ImportError as e:
     raise unittest.SkipTest(f"engine environment not available: {e}")
 
 
 class Timing(unittest.TestCase):
+    def test_similar_voices_in_conversation_stay_apart(self):
+        def groups(similarity, turns):
+            a, b = np.array([1, 0]), np.array([similarity, (1 - similarity ** 2) ** .5])
+            utts = [{"start": 3. * k, "end": 3. * k + 2, "emb": b if k % 2 and k < turns else a} for k in range(40)]
+            utts += [{"start": 500. + 9 * k, "end": 502. + 9 * k, "emb": b} for k in range(20)]
+            return len(join_groups([(1, [u for u in utts if u["emb"] is e]) for e in (a, b)], utts))
+        self.assertEqual(groups(.66, 40), 2)        # two people talking
+        self.assertEqual(groups(.66, 4), 1)         # one person, now and then mistaken
+        self.assertEqual(groups(.85, 40), 1)        # the same voice beyond doubt
+
+    def test_subtitle_late_or_gone_early(self):
+        words = [[1, 1.4, "Gone."], [1.45, 1.9, "Since"], [1.9, 2.4, "childhood"], [2.4, 3, "I"], [3, 3.5, "dreamed"],
+                 [3.5, 4, "on."], [4.05, 4.4, "What?"]]
+        cue = {"start": 2.8, "end": 3.3, "text": "I have dreamed on."}
+        u, = build_utterances([cue], words, np.ones(16000 * 5, np.float32))
+        self.assertEqual((u["start"], u["end"], u["source"]), (1.45, 4, "Since childhood I dreamed on."))
+
+    def test_captions(self):
+        l = {"text": "Hello.", "gen": {"dur": 2.0}}
+        self.assertEqual(captions([(3661.5, l)]), "1\n01:01:01,500 --> 01:01:03,500\nHello.\n")
+        self.assertIn("00:00:00,000 --> 00:00:01,000", captions([(299, l), (700, l)], 300, 480))
+        self.assertNotIn("2\n", captions([(299, l), (700, l)], 300, 480))
+        self.assertEqual(captions([(0, {"text": "word " * 30, "gen": {"dur": 6.0}})]).count("-->"), 2)
+
     def test_split_prefers_the_pause(self):
         ws = [[0, .4, "a"], [.45, .9, "b"], [1.6, 2, "c"], [2.05, 2.5, "d"]]
         (a, b) = partition(ws, ["one two", "three four"], {"start": 0, "end": 3})

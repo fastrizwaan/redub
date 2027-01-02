@@ -9,10 +9,10 @@ from pathlib import Path
 import imageio_ffmpeg
 
 from .. import langs
+from ..store import SUB_EXT, is_audio
 
 FF = imageio_ffmpeg.get_ffmpeg_exe()
 
-SUB_EXT = {".srt", ".ass", ".ssa", ".vtt"}
 SETTLE = 45      # seconds without a change before a file counts as copied
 
 
@@ -31,18 +31,29 @@ def ffmpeg(*args, **kw):
 def has_holes(path, samples=400):
     """Preallocated but unfinished downloads read back as runs of zeros."""
     n = os.path.getsize(path)
-    empty = 0
+    empty, allowed = 0, 1
+    if is_audio(path):                         # these have blank padding, kept free for tags
+        samples = max(2, min(samples, n // 4096))
+        allowed = max(2, samples // 50)
     with open(path, "rb") as f:
         for k in range(samples):
             f.seek(max(0, (n - 4096) * k // (samples - 1)))
             b = f.read(4096)
             empty += b.count(0) == len(b)
-    return empty > 1
+    return empty > allowed
+
+
+def has_cover(path):
+    """True if the file has a cover picture that an M4A file can hold."""
+    err = subprocess.run([FF, "-nostdin", "-hide_banner", "-i", str(path)],
+                         capture_output=True).stderr.decode(errors="replace")
+    return bool(re.search(r"Stream #0:\d+.*: Video: (mjpeg|png)\b.*\(attached pic\)", err))
 
 
 def probe(path):
     path = Path(path)
-    if path.stat().st_size < 1024 or time.time() - path.stat().st_mtime < SETTLE or has_holes(path):
+    if path.stat().st_size < 1024 or time.time() - path.stat().st_mtime < SETTLE or \
+            (path.suffix.lower() != ".wav" and has_holes(path)):      # silence in a WAV is zeros too
         return {"file": str(path), "ok": False, "reason": "incomplete"}
     err = subprocess.run([FF, "-nostdin", "-hide_banner", "-i", str(path)],
                          capture_output=True).stderr.decode(errors="replace")

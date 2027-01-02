@@ -27,12 +27,17 @@ From the source tree: `PYTHONPATH=src python3 -m redub`.
 
 1. **Separate** voices from music and effects (Demucs).
 2. **Transcribe** the original dialogue with word timings (Whisper; ivrit.ai's model for Hebrew).
-3. **Assign** each subtitle line to a voice (WeSpeaker embeddings, clustered; voices carry over between episodes).
-4. **Speak** each line in the target language with that voice (OmniVoice), fitted to the original timing. Characters may overlap by up to 0.8 s when a line would otherwise be late.
-5. **Check** each line by listening back, and retry garbled ones.
-6. **Mix** over the original background and add it as the default audio track. The original audio and subtitles are kept.
+3. **Align** the subtitles with the speech. Files made for another release may be early, late, faster, or cut differently; each part gets its own offset. Without a certain match they stay as they are.
+4. **Assign** each subtitle line to a voice (WeSpeaker embeddings, clustered; voices carry over between episodes).
+5. **Speak** each line in the target language with that voice (OmniVoice), fitted to the original timing. Characters may overlap by up to 0.8 s when a line would otherwise be late.
+6. **Check** each line by listening back, and retry garbled ones.
+7. **Mix** over the original background and add it as the default audio track. The original audio and subtitles are kept, and a subtitle track timed to the dub is added.
+
+**Preview** dubs three minutes from any point, with the subtitles in the picture.
 
 Open single videos, or a folder of films or episodes (subfolders included).
+Audio files (MP3, M4A, FLAC, OGG, WAV and others) work too, and give an M4A file with only the
+dub. In a folder, audio is listed only if it has subtitles beside it and no video of the same name.
 Files named like episodes (`S01E02`, `1x02`, `Episode 2`) share one set of
 characters per series; other videos each get their own. **Options** can change that,
 as well as the spoken language, the language to dub into and the subtitles.

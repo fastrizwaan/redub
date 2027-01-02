@@ -11,7 +11,7 @@ import torch
 from .. import cues as C
 from .. import langs
 from ..store import read_json, write_json
-from . import media, models
+from . import align, media, models
 
 SR = 44100
 DEV = "cuda" if torch.cuda.is_available() else "cpu"
@@ -19,6 +19,8 @@ DEV = "cuda" if torch.cuda.is_available() else "cpu"
 SAME = 0.60        # max cosine distance inside one voice cluster
 JOIN = 0.65        # voice clusters this similar are one person
 JOIN_APART = 0.54  # ...or this similar, if they never answer each other
+TALKS = 10         # voices that answer each other this often are two people...
+SAME_VOICE = 0.75  # ...unless they are this similar
 MATCH = 0.50       # min similarity to recognise a character from another episode
 
 
@@ -114,6 +116,7 @@ def build_utterances(cues, words, audio):
                     for ci, c in near(cues, starts, a)), default=(0, None))
         if best[0] > 0:
             owner.setdefault(best[1], []).append(wi)
+    whole_phrases(owner, words)
     out = []
     for ci, c in enumerate(cues):
         parts = C.split_speakers(c["text"])
@@ -129,6 +132,26 @@ def build_utterances(cues, words, audio):
                         # nothing audible: an on-screen sign or a caption, not dialogue
                         "skip": bool(not src and level < speech_db - 22)})
     return out
+
+
+def whole_phrases(owner, words):
+    """Subtitles often appear a little late or go early. Words that run straight
+    on from a cue's own, in the same sentence, belong to it too."""
+    free = set(range(len(words))) - {i for ws in owner.values() for i in ws}
+    for ws in owner.values():
+        first, last = words[ws[0]], words[ws[-1]]
+        i = ws[0] - 1
+        while i in free and words[i + 1][0] - words[i][1] < .2 and first[0] - words[i][0] < 2 \
+                and not C.ends_sentence(words[i][2]):
+            ws.insert(0, i)
+            free.remove(i)
+            i -= 1
+        i = ws[-1] + 1
+        while i in free and words[i][0] - words[i - 1][1] < .2 and words[i][1] - last[1] < 2 \
+                and not C.ends_sentence(words[i - 1][2]):
+            ws.append(i)
+            free.remove(i)
+            i += 1
 
 
 def near(cues, starts, t):
@@ -208,7 +231,7 @@ def join_groups(groups, utts):
                 turns[i, j] += 1
                 turns[j, i] += 1
         S = np.triu(M @ M.T, 1)
-        S[(turns > 0) & (S < JOIN)] = 0
+        S[(turns > 0) & (S < JOIN) | (turns >= TALKS) & (S < SAME_VOICE)] = 0
         i, j = np.unravel_index(S.argmax(), S.shape)
         if S[i, j] < JOIN_APART:
             break
@@ -360,9 +383,12 @@ def analyze(ep, emit):
     models.fetch(source, emit)
     separate(ep, info, track["index"], emit)
     words = transcribe(ep, info, source, emit)
+    cues, moved = align.fit(cues, words, info["duration"])
+    write_json(ep.dir / f"timing.{target}.json", {"moved": moved})
     audio, _ = sf.read(ep.dir / "vocals16.wav", dtype="float32")
     utts = build_utterances(cues, words, audio)
     embed(utts, audio, emit)
+    project.forget_found(ep.name)
     cluster(utts, project)
     fill_unknown(utts)
     np.savez_compressed(ep.dir / f"emb.{target}.npz", ids=[u["id"] for u in utts if u["emb"] is not None],

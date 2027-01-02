@@ -65,6 +65,21 @@ class Store(unittest.TestCase):
         self.assertEqual(find_videos(self.root / "m"), want)
         self.assertEqual(find_videos(self.root / "Videos"), [])
 
+    def test_scan_audio(self):
+        """Audio is listed only with subtitles, and not as a video's soundtrack."""
+        want = [self.file("m/Talk.en.mp3"), self.file("m/Talk 2.flac")]
+        self.file("m/Talk.en.srt"), self.file("m/Talk 2.eng.vtt"), self.file("m/Song.mp3"), self.file("m/Talk 22.mp3")
+        film = self.file("m/Film.mkv")
+        self.file("m/Film.ac3"), self.file("m/Film.m4a"), self.file("m/Film.srt")
+        self.assertEqual(find_videos(self.root / "m"), sorted([film, *want], key=store.natural))
+
+    def test_audio(self):
+        a, v = self.file("m/Show S01E01.mp3"), self.file("m/Show S01E01.mp4")
+        ea, ev = project_for(a).episode(a), project_for(v).episode(v)
+        self.assertEqual(ea.output(), a.parent / "Dubbed/Show S01E01.eng.m4a")
+        self.assertNotEqual(ea.dir, ev.dir)
+        self.assertEqual(ea.project.vocals({"episode": ea.name}), ea.dir / "vocals.flac")
+
     def test_output(self):
         v = self.file("m/Film.avi")
         ep = project_for(v).episode(v)
@@ -89,6 +104,16 @@ class Store(unittest.TestCase):
         self.assertEqual(ep.subtitles(INFO)[0]["index"], 3)       # the copy is missing
         (ep.dir / "chosen.eng.srt").touch()
         self.assertEqual(ep.subtitles(INFO)[0]["title"], "mine.srt")
+
+    def test_finding_voices_again(self):
+        p = Project(self.file("m/Film.mkv"))
+        mine, other = {"episode": "Film.mkv"}, {"episode": "Two.mkv"}
+        for name, kw in (("Voice 1", {"refs": [mine]}), ("Anna", {"refs": [mine]}), ("Voice 3", {"refs": [mine, other]}),
+                         ("Voice 4", {"refs": [mine], "ref": 1}), ("Voice 5", {"refs": [mine]})):
+            p.new_character(name, **kw)
+        store.write_json(p.dir / "episodes/Two/lines.eng.json", [{"speaker": "c5"}])
+        p.forget_found("Film.mkv")
+        self.assertEqual([c["name"] for c in p.data["characters"]], ["Anna", "Voice 3", "Voice 4", "Voice 5"])
 
     def test_one_engine_at_a_time(self):
         held = store.lock()

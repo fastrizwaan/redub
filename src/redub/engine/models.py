@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Fetches models once, in a child process. The engine itself stays offline, so
 nothing is looked up, and no code is loaded, from the network while it works."""
+import json
 import subprocess
 import sys
 
@@ -24,17 +25,23 @@ def fetch(source, emit):
     marker = DATA / "models.json"
     have = read_json(marker, [])
     need = [r for r in [*FILES, asr(source), VOICE, CHECK] if r not in have]
-    for i, repo in enumerate(need):
-        emit("progress", stage="download", value=i / len(need))
-        code = ("import sys, huggingface_hub as h; "
-                "h.snapshot_download(sys.argv[1], allow_patterns=sys.argv[2:] or None)")
-        r = subprocess.run([sys.executable, "-c", code, repo, *FILES.get(repo, [])], env=_online(),
-                           stderr=subprocess.PIPE, text=True)
-        if r.returncode:
-            sys.stderr.write(r.stderr)
-            raise RuntimeError(f"Couldn’t download the model {repo}. Check your internet connection and try again.")
-        have.append(repo)
-        write_json(marker, have)
+    if not need:
+        return
+    emit("progress", stage="download", value=0)
+    repo = need[0]
+    with subprocess.Popen([sys.executable, "-m", "redub.engine.download",
+                           json.dumps({r: FILES.get(r, []) for r in need})],
+                          env=_online(), stdout=subprocess.PIPE, text=True) as p:
+        for line in p.stdout:
+            e = json.loads(line)
+            repo = e.get("repo", repo)
+            if "have" in e:
+                have.append(e["have"])
+                write_json(marker, have)
+            if e.get("total"):
+                emit("progress", stage="download", value=e["got"] / e["total"], got=e["got"], total=e["total"])
+    if p.returncode:
+        raise RuntimeError(f"Couldn’t download the model {repo}. Check your internet connection and try again.")
 
 
 def _online():

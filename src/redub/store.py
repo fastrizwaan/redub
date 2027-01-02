@@ -14,6 +14,8 @@ DATA = Path(os.environ.get("REDUB_DATA") or
 VENV = DATA / "venv"
 ENGINE = Path(__file__).resolve().parent / "engine"
 VIDEO_EXT = {".mp4", ".mkv", ".m4v", ".mov", ".webm", ".avi"}
+AUDIO_EXT = {".mp3", ".m4a", ".m4b", ".aac", ".ogg", ".oga", ".opus", ".flac", ".wav", ".mka", ".wma"}
+SUB_EXT = {".srt", ".ass", ".ssa", ".vtt"}
 OUT_DIR = "Dubbed"
 
 
@@ -69,13 +71,23 @@ def videos_dir():
     return Path(found[1].replace("$HOME", str(Path.home())) if found else Path.home() / "Videos") / "Redub"
 
 
+def is_audio(path):
+    return Path(path).suffix.lower() in AUDIO_EXT
+
+
+def has_subtitle(path, names):
+    """True if one of these file names is a subtitle for the file."""
+    return any(Path(n).suffix.lower() in SUB_EXT and (Path(n).stem + ".").startswith(path.stem + ".") for n in names)
+
+
 def natural(path):
     return [int(p) if p.isdigit() else p.lower() for p in re.split(r"(\d+)", str(path))]
 
 
 def find_videos(folder, depth=3):
-    """Videos in a folder and its subfolders, without Redub's own results."""
-    folder, found, below, mine = Path(folder), [], [], videos_dir()
+    """Videos in a folder and its subfolders, without Redub's own results. Audio
+    counts only if it has subtitles and isn't a video's soundtrack; else it's just music."""
+    folder, found, audio, below, mine = Path(folder), [], [], [], videos_dir()
     try:
         entries = list(os.scandir(folder))
     except OSError:
@@ -90,8 +102,13 @@ def find_videos(folder, depth=3):
                     below.append(p)
             elif p.suffix.lower() in VIDEO_EXT and e.is_file():
                 found.append(p)
+            elif is_audio(p) and e.is_file():
+                audio.append(p)
         except OSError:
             continue
+    if audio:
+        films, subs = {v.stem for v in found}, [e.name for e in entries if Path(e.name).suffix.lower() in SUB_EXT]
+        found += [a for a in audio if a.stem not in films and has_subtitle(a, subs)]
     return sorted(found, key=natural) + [v for d in sorted(below, key=natural) for v in find_videos(d, depth - 1)]
 
 
@@ -120,13 +137,15 @@ def project_for(video):
 
 
 class Episode:
-    """One video, whether an episode or a film."""
+    """One video or audio file, whether an episode or a film."""
 
     def __init__(self, project, video):
         self.project, self.video = project, Path(video).resolve()
         parent = host_path(self.video).parent
         # "Season 1/Episode 1" and "Season 2/Episode 1" share a project.
-        self.key = f"{parent.name} - {self.video.stem}" if SEASON.match(parent.name) else self.video.stem
+        # Audio keeps its extension, apart from a video of the same name.
+        stem = self.video.name if is_audio(self.video) else self.video.stem
+        self.key = f"{parent.name} - {stem}" if SEASON.match(parent.name) else stem
         self.dir = project.dir / "episodes" / self.key
 
     @property
@@ -143,6 +162,10 @@ class Episode:
 
     def save_lines(self, lines):
         write_json(self.lines_path, lines)
+
+    def timing(self):
+        """How the subtitles were fitted to the speech: {"moved": seconds, or None if unsure}."""
+        return read_json(self.dir / f"timing.{self.project.data['target']}.json")
 
     # The user's choices for this video: {"audio": stream, "subs": {language: subtitle}}
     def options(self):
@@ -174,7 +197,8 @@ class Episode:
     def output(self, preview=False):
         lang = self.project.data["target"]
         # Not every container can hold the dubbed audio and the subtitles.
-        ext = self.video.suffix if self.video.suffix.lower() in (".mp4", ".m4v", ".mov", ".mkv") else ".mkv"
+        ext = self.video.suffix if self.video.suffix.lower() in (".mp4", ".m4v", ".mov", ".mkv") else \
+            ".m4a" if is_audio(self.video) else ".mkv"
         if preview:
             return self.dir / f"preview.{lang}{ext}"
         beside = not lone_file(self.video) and os.access(self.video.parent, os.W_OK)
@@ -219,6 +243,15 @@ class Project:
              "seconds": 0.0, **kw}
         self.data["characters"].append(c)
         return c
+
+    def forget_found(self, episode):
+        """Before finding an episode's voices again: drop those an earlier try
+        found in it alone, unless the user named them or chose their sample."""
+        used = {ln["speaker"] for f in self.all_line_files() for ln in read_json(f, [])}
+        self.data["characters"] = [
+            c for c in self.data["characters"]
+            if c["id"] in used or c["ref"] or not re.fullmatch(r"Voice \d+", c["name"])
+            or any(r["episode"] != episode for r in c["refs"])]
 
     def all_line_files(self):
         return sorted(self.dir.glob("episodes/*/lines.*.json"))
